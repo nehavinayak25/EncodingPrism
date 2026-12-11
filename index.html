@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EncodingPrism</title>
+<meta name="claude:search" content="EncodingPrism, an interactive lab for a quantum machine learning course that shows how basis, amplitude, angle and time-evolution encoding place the same small dataset into quantum states. Students follow points onto Bloch circles or basis grids, compare kernel similarity maps and a kernel PCA map of the encoded states, and in a third tab see which Fourier frequencies an encoding allows, a least-squares fit that uses only those frequencies, and how kernel values bunch up with more qubits or too few shots. Built-in predict, observe and explain challenges use datasets such as chai quality, metro rush hours and order sizes.">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;700&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef1f7,#070f26);--pan:light-dark(#fff,#0f1d42);--ink:light-dark(#0b1f4b,#e8ecf6);--mut:light-dark(#5a6788,#9aa6c6);--ln:light-dark(#d5dbe8,#24345e);--band:#0b1f4b;--acc:#e0115f;--c0:light-dark(#3a5ba0,#8fb0ff);--warn:light-dark(#a54b00,#f5a524)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Red Hat Display",system-ui,sans-serif;margin:0}
+button,select,input{font:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+.top{background:var(--band);color:#fff;padding:10px 20px;display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center}
+.top h1{font-size:24px;line-height:1.05}.top small{color:#b9c4e4;display:block;font-size:13px}
+.tabs{display:flex;gap:6px}.tabs button{background:transparent;color:#fff;border:1px solid #5d6f9e;border-radius:8px;padding:7px 14px;cursor:pointer;min-height:40px}
+.tabs button[aria-selected=true]{background:#fff;color:var(--band);font-weight:600}
+.top label{display:flex;gap:8px;align-items:center;font-size:14px}
+.top select{min-height:40px;border-radius:8px;border:0;padding:0 10px;font-size:15px;max-width:15em}#ds{max-width:19em}
+</style>
+<header class="top">
+ <div><h1>EncodingPrism</h1></div>
+ <div class="tabs" role="tablist"><button id="tb-states" role="tab" aria-selected="true">States</button><button id="tb-sim" role="tab" aria-selected="false">Similarity</button><button id="tb-spec" role="tab" aria-selected="false">What can it learn?</button></div>
+ <label>Dataset <select id="ds"><option value="chai">Box in ring (chai quality)</option><option value="recipe">Ratio (sweet or savoury)</option><option value="jacket">XOR (jacket comfort)</option><option value="fault">Sparse 8-D (machine fault)</option><option value="metro">Two-cycle periodic (metro crowd)</option><option value="order">Scaled copies (order size)</option></select></label>
+ <label>Challenge <select id="ch"><option value="">None</option></select></label>
+</header>
+<style>
+body{height:100vh;display:flex;flex-direction:column}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr) minmax(0,.8fr);gap:14px;padding:12px 20px;flex:1;min-height:540px}
+.p{background:var(--pan);border:1px solid var(--ln);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column}
+.p h2{font-size:17px;margin-bottom:4px}.note{color:var(--mut);font-size:13px;margin:0 0 6px}
+.fig{position:relative;flex:1;min-height:260px}.fig>svg,.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.leg{display:flex;gap:16px;font-size:13px;color:var(--mut);flex-wrap:wrap}
+@media(max-width:900px){body{height:auto}.grid{grid-template-columns:1fr;height:auto}.fig{min-height:340px}}
+</style>
+<main class="grid">
+ <section class="p"><h2>Data</h2><p class="note" id="dnote">Click a point to follow it.</p>
+  <div id="fctl" class="hide"><div class="feats" id="feats"></div><div class="axes"><label>x <select id="fx"></select></label><label>y <select id="fy"></select></label></div></div>
+  <div class="fig"><svg id="sc"></svg></div><div class="legrow"><div class="leg" id="leg"></div><button id="csv" class="csvb" type="button">Copy data as CSV</button></div></section>
+ <section class="p"><h2 id="mt">Quantum state</h2><p class="note" id="mnote"></p>
+  <div class="fig" id="mfig"><svg id="st"></svg><canvas id="hm" hidden></canvas><div id="spfig" class="hide"><svg id="fq"></svg><svg id="cc"></svg></div></div><div class="leg" id="mleg"></div></section>
+<style>
+.ctl{display:flex;flex-direction:column;gap:12px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.seg button{min-height:40px;border:1px solid var(--ln);background:transparent;color:var(--ink);border-radius:8px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--band);color:#fff;border-color:var(--band)}
+:root[data-theme=dark] .seg button[aria-pressed=true]{background:#e8ecf6;color:#0b1f4b}
+.row{display:flex;flex-direction:column;gap:4px;font-size:14px}.row input[type=range]{width:100%;accent-color:var(--acc)}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px}.chk input{width:20px;height:20px;accent-color:var(--acc)}
+.read{border-top:1px solid var(--ln);padding-top:10px;font-size:14px}
+.big{font-family:"Red Hat Display",system-ui,sans-serif;font-size:34px;color:var(--ink);line-height:1}
+.bars div{display:grid;grid-template-columns:7.5em 1fr 3em;gap:6px;align-items:center;font-size:13px;margin:3px 0}
+.bars i{display:block;height:10px;background:var(--c0);border-radius:3px}.bars b{text-align:right;font-weight:500}
+.mono{font-family:ui-monospace,monospace;font-size:14px}
+.hide{display:none!important}
+.bud{border-top:1px solid var(--ln);padding-top:8px;margin-top:auto;font-size:13px;color:var(--mut)}.bud span{display:flex;gap:6px;align-items:center;color:var(--ink)}.bud input{width:4.2em;min-height:30px;border:1px solid var(--ln);border-radius:6px;background:var(--pan);color:var(--ink);font:inherit;padding:0 6px}
+.legrow{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.csvb{border:1px solid var(--ln);background:transparent;color:var(--ink);border-radius:8px;padding:4px 10px;font-size:13px;cursor:pointer;min-height:30px}
+#spfig{position:absolute;inset:0;display:grid;grid-template-rows:1fr 1fr;gap:8px}#spfig.hide{display:none}#spfig svg{width:100%;height:100%;display:block}
+.seg4{grid-template-columns:repeat(4,1fr)}.seg4 button{min-height:34px;font-size:13px;padding:0 2px}
+aside.p.ctl{overflow:auto;gap:9px}
+.card{position:fixed;left:20px;bottom:16px;width:min(390px,calc(100vw - 40px));max-height:52vh;overflow:auto;background:var(--pan);border:2px solid var(--band);border-radius:12px;padding:12px 14px;font-size:14px;box-shadow:0 6px 24px rgb(0 0 0/.18);z-index:5}
+:root[data-theme=dark] .card{border-color:#8fb0ff}
+.card h3{font-family:"Red Hat Display",system-ui,sans-serif;font-size:16px;margin:0 28px 6px 0}.card.min>:not(h3):not(.x){display:none}.card h3{cursor:pointer}.card .x{position:absolute;right:8px;top:6px;border:0;background:transparent;color:var(--ink);font-size:20px;cursor:pointer;min-width:32px;min-height:32px}
+.card .opts{display:flex;flex-direction:column;gap:6px;margin:8px 0}.card .opts button{text-align:left;border:1px solid var(--ln);background:transparent;color:var(--ink);border-radius:8px;padding:7px 10px;cursor:pointer;font:inherit}
+.card .opts button.pick{border-color:var(--band);font-weight:600}.card .tag{font-weight:600;margin-top:8px}.card p{margin:4px 0}
+.feats{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:13px;margin-bottom:4px}.fc{display:flex;gap:4px;align-items:center}.fc input{width:16px;height:16px;accent-color:var(--acc)}
+.axes{display:flex;gap:10px;font-size:13px;margin-bottom:4px}.axes select{min-height:30px;border-radius:6px;border:1px solid var(--ln);background:var(--pan);color:var(--ink);font-size:13px;max-width:11em}
+.cost{margin-top:8px;padding:6px 8px;border-radius:6px;border:1px solid var(--ln);font-size:13px}.cost.over{border-color:var(--warn);color:var(--warn)}
+.cmp{width:100%;border-collapse:collapse;font-size:13px}.cmp th,.cmp td{padding:4px 3px;border-bottom:1px solid var(--ln);text-align:right}.cmp th:first-child,.cmp td:first-child{text-align:left}.cmp tr.on td{font-weight:600}.cmp td.bad{color:var(--warn);font-weight:600}
+</style>
+ <aside class="p ctl"><h2>Encoding</h2>
+  <div class="seg" id="enc"><button data-v="basis">Basis</button><button data-v="amplitude">Amplitude</button><button data-v="angle" aria-pressed="true">Angle</button><button data-v="time">Time-evolution</button></div>
+  <label class="row" id="c-bits">Bits per feature: <b id="bitsv">2</b><input type="range" id="bits" min="1" max="3" value="2"></label>
+  <div class="row" id="c-range">Scale features to<div class="seg" id="rng"><button data-v="1" aria-pressed="true">[0, π]</button><button data-v="2">[0, 2π]</button></div></div>
+  <label class="row" id="c-t">Time t: <b id="tv">1.0</b><input type="range" id="t" min="0.2" max="6" step="0.1" value="1"></label>
+  <label class="chk" id="c-std"><input type="checkbox" id="std"> Standardise each feature first</label>
+  <div class="row" id="c-view">View<div class="seg" id="vw"><button data-v="one" aria-pressed="true">One encoding</button><button data-v="all">Compare all four</button><button data-v="map">Map of states</button><button data-v="cq">Classical vs quantum</button></div></div>
+  <label class="row" id="c-L">Data re-uploads L: <b id="Lv">1</b><input type="range" id="L" min="1" max="4" value="1"></label>
+  <label class="row" id="c-noise">Extra noise features: <b id="nzv">0</b><input type="range" id="nz" min="0" max="12" value="0"></label>
+  <div class="row" id="c-shots">Shots per similarity<div class="seg seg4" id="shots"><button data-v="0" aria-pressed="true">Exact</button><button data-v="10000">10 000</button><button data-v="1000">1 000</button><button data-v="100">100</button></div></div>
+  <label class="chk" id="c-int"><input type="checkbox" id="inter"> Add interaction terms (x_i x_j Z_i Z_j)</label>
+  <div class="read" id="read"></div>
+  <div class="row bud" id="c-bud">Hardware budget <span><input id="bq" type="number" min="1" max="64" value="6" aria-label="Qubit budget"> qubits <input id="bc" type="number" min="0" max="999" value="10" aria-label="CNOT budget"> CNOTs</span></div>
+ </aside>
+</main>
+<script>
+{
+const DATA={"chai": {"X": [[3.5, 2.8], [2.9, 2.8], [3.2, 1.9], [4.1, 1.8], [3.6, 1.1], [4, 2.1], [3.2, 2.5], [3.1, 1.9], [2.8, 1.8], [3, 1.6], [4, 1.6], [3.5, 2.9], [4.3, 2.4], [3.6, 1.6], [1.8, 3.9], [3.6, 0.5], [4.1, 3.1], [4.1, 3.7], [1.2, 2.1], [3.3, 0.2], [4.2, 3.4], [5.2, 2], [1.7, 3.3], [4.4, 3.1], [2, 3.2], [2, 0.3], [5.3, 3.4], [5.4, 1.9], [2.4, 0], [5.2, 1.1], [2.1, 2.6], [5, 3.9], [1.8, 1.9], [5.5, 1.7], [3.9, 0.1], [4.4, 3.7]], "y": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "f": ["Brew time (min)", "Sugar (spoons)"], "c": ["Not good", "Good"]}, "recipe": {"X": [[2.2, 5.6], [3, 1.5], [1.6, 3.7], [20, 8], [4.7, 8.9], [20.5, 9.2], [3.3, 7.6], [13.3, 6.3], [3.5, 6.1], [19.7, 8.9], [2.3, 4.4], [39.3, 17.3], [6, 13.4], [10.4, 4.6], [16.8, 37.2], [6.7, 2.8], [1.1, 3.1], [11, 5.4], [4.4, 8], [27.7, 11.9], [1.6, 3.9], [2.7, 1.7], [1.4, 2.9], [17.3, 9.7], [13.2, 27.9], [13.3, 5], [10.6, 19], [6.5, 3], [1, 1.9], [31.1, 13.7]], "y": [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1], "f": ["Sugar (g)", "Salt (g)"], "c": ["Savoury", "Sweet"]}, "jacket": {"X": [[3, 2.4], [25.7, 1.1], [25.8, 9.6], [9.9, 6.5], [24.4, 2.9], [0.1, 9.7], [10.4, 3.1], [1.1, 7.1], [13.1, 0.9], [23.1, 9.3], [7.3, 6.3], [10.4, 7.4], [25.3, 2.2], [29, 6.6], [23.9, 8.2], [30.7, 1], [29.7, 3.9], [24.4, 2.9], [30.5, 2.8], [21.5, 2], [6.3, 7.5], [32.2, 2.1], [29.8, 1.7], [33.8, 6.2], [21.2, 9.7], [27.5, 7.9], [1.9, 3.7], [3, 1.9], [7.5, 8.6], [4.4, 3], [33.8, 7.1], [24.7, 0.5]], "y": [0, 1, 0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1], "f": ["Outside temp (°C)", "Jacket warmth (0-10)"], "c": ["Uncomfortable", "Comfortable"]}, "fault": {"X": [[19.5, 79.7, 2948, 6.6, 404, 73, 68, 17], [18.9, 80.4, 2785, 14.5, 397, 88, 79, 37], [19.7, 88.5, 1191, 17.2, 408, 93, 60, 13], [15.7, 79.4, 1900, 24.2, 394, 68, 51, 64], [19.5, 81.2, 1389, 23.6, 400, 84, 49, 22], [17.4, 85.2, 1220, 14.2, 394, 66, 33, 96], [19, 77, 2427, 5.8, 417, 79, 69, 28], [14.7, 76.3, 2939, 13.6, 400, 93, 74, 40], [14.1, 85.9, 1036, 12.8, 415, 92, 34, 8], [18.2, 82.1, 1323, 15.1, 383, 85, 52, 70], [12.2, 82.5, 1615, 15, 393, 82, 54, 62], [12, 73.7, 958, 12.7, 399, 64, 60, 49], [15.8, 81.5, 2857, 16.8, 384, 65, 62, 32], [17.9, 79.7, 1635, 19.8, 387, 70, 38, 42], [19.2, 86.1, 2608, 17.6, 380, 70, 50, 90], [14.6, 80.6, 2667, 11.8, 410, 81, 52, 63], [15.6, 71.4, 2773, 24.4, 413, 72, 58, 77], [12, 85.6, 987, 23.8, 390, 94, 34, 54], [18.6, 89.7, 2353, 21.7, 396, 86, 43, 93], [18.1, 77, 2525, 6.3, 417, 84, 40, 65], [17.7, 60.8, 1504, 12.4, 391, 77, 65, 87], [1.7, 71.3, 844, 18.6, 420, 77, 76, 2], [19.3, 48.4, 2647, 11, 396, 65, 22, 75], [14.9, 46.2, 2170, 10.2, 416, 65, 55, 89], [10.8, 73.5, 2583, 19.1, 413, 68, 75, 50], [2.1, 83.5, 1443, 21.4, 389, 76, 28, 81], [5.9, 63.7, 2550, 12.4, 415, 78, 77, 77], [6.3, 66.5, 2869, 23.5, 390, 69, 35, 63], [3.9, 75.3, 1503, 21.8, 390, 92, 40, 3], [3.2, 80.8, 1175, 10, 420, 75, 59, 54], [9.4, 84.9, 880, 12.6, 398, 84, 64, 0], [2, 51.9, 1535, 20.4, 410, 92, 44, 42], [2.8, 84.7, 2777, 24.1, 409, 91, 54, 84], [6.5, 77.9, 2469, 17.4, 414, 84, 35, 5], [6.5, 49.8, 2791, 15.7, 409, 92, 67, 87], [19.1, 62, 2342, 24.1, 390, 63, 49, 89], [10.4, 50.3, 2967, 14.4, 397, 63, 46, 98], [8.7, 78.9, 2842, 5, 408, 65, 51, 85], [7.2, 76, 1429, 16.9, 409, 79, 39, 74], [2.8, 56.5, 2530, 15, 384, 84, 75, 17], [18.4, 40.2, 2900, 17.2, 390, 66, 46, 43], [10.1, 65.9, 991, 10, 386, 89, 29, 67], [1.8, 72.7, 1756, 15.1, 410, 71, 62, 91], [0.5, 89.7, 1828, 22.9, 382, 70, 53, 57], [18.8, 55.8, 1325, 17.7, 387, 92, 34, 0], [12.5, 51.3, 2812, 7.1, 400, 81, 50, 6], [10.4, 46.5, 897, 23.1, 390, 62, 21, 86], [15.8, 53.9, 2082, 19.7, 390, 86, 68, 52], [12.9, 41.3, 1629, 11.4, 394, 92, 76, 6], [11.7, 49.9, 2235, 24.5, 386, 74, 40, 71], [16.3, 42.3, 1256, 12.4, 418, 87, 58, 97], [7.9, 80.1, 1348, 10.2, 417, 89, 57, 16], [6.3, 86.3, 1801, 5.9, 389, 81, 72, 46], [5, 79.7, 1483, 10.4, 403, 78, 72, 45], [12.9, 62.9, 2287, 23, 384, 91, 74, 36], [0.1, 63, 2286, 9, 387, 73, 74, 60], [13.5, 61.8, 1896, 7.1, 420, 66, 69, 63], [15, 66.5, 2012, 11.9, 383, 82, 57, 33], [7.3, 63.1, 1272, 19.4, 388, 71, 77, 15], [17.9, 68, 1236, 21.2, 403, 87, 43, 31]], "y": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "f": ["Vibration (mm/s)", "Temperature (°C)", "Speed (rpm)", "Current (A)", "Voltage (V)", "Noise (dB)", "Humidity (%)", "Load (%)"], "c": ["Normal", "Fault"]}, "metro": {"X": [[0, 33.8], [24, 26.3], [4.7, 24.6], [8.4, 25], [19.6, 28.3], [21.5, 28.6], [23.8, 24.4], [4.4, 28.6], [21.1, 29], [22.9, 25.2], [14.9, 21.9], [2.5, 27.8], [12.6, 28.4], [3.2, 21.1], [9, 20.1], [8.2, 18.6], [17.6, 24.6], [8, 22.8], [9.9, 25.8], [14.6, 29.8], [18.9, 32.6], [5.5, 28.3], [3.4, 28.7], [21.4, 29.4], [5.7, 19.7], [23.2, 24.7], [2.6, 23.3], [3.8, 23.6], [14.3, 25.8], [4.7, 28], [4.5, 18.8], [14.9, 18.1], [14.4, 18.9], [14.7, 26.1], [19.1, 31.9], [3.6, 23.7], [8.7, 22.8], [7.3, 24.6], [10.7, 29.8], [13.4, 20], [11.3, 29.8], [7.6, 26.1], [9, 21.9], [17, 18.2], [18.7, 25.8], [11.2, 30.6], [11.2, 31.9], [7.7, 21.6]], "y": [0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 1], "f": ["Hour of day (0-24)", "Temperature (°C)"], "c": ["Normal", "Crowded"]}, "order": {"X": [[1.1, 2], [6, 2.8], [0.5, 1.1], [4, 7.4], [0.8, 0.8], [6.8, 2.7], [1.5, 1.5], [6.8, 4.1], [0.5, 1], [3, 7], [0.5, 1.5], [5.7, 2.5], [1.7, 1.8], [5.4, 2.6], [0.5, 1.4], [1.8, 5], [1.4, 1], [5.9, 4.8], [1.5, 1.3], [3.7, 5.1], [0.9, 2.5], [4.2, 5.1], [1.2, 0.6], [6.4, 3.3], [1, 0.8], [4.1, 6.2], [0.7, 1.7], [3.6, 5.2], [1, 1.4], [5.5, 2.8], [1.4, 1.8], [8.2, 2.8], [1, 1.3], [5.6, 4.4], [1.5, 0.8], [5.3, 4.8]], "y": [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1], "f": ["Rice (kg)", "Lentils (kg)"], "c": ["Small order", "Bulk order"]}};
+
+const PI = Math.PI;
+
+function fitScale(X) {
+  const n = X[0].length, lo = [], hi = [];
+  for (let j = 0; j < n; j++) { let a = Infinity, b = -Infinity; for (const r of X) { if (r[j] < a) a = r[j]; if (r[j] > b) b = r[j]; } lo.push(a); hi.push(b); }
+  return x => x.map((v, j) => hi[j] > lo[j] ? (v - lo[j]) / (hi[j] - lo[j]) : 0.5);
+}
+function fitStd(X) {
+  const n = X[0].length, M = X.length;
+  const mu = [...Array(n)].map((_, j) => X.reduce((s, r) => s + r[j], 0) / M);
+  const sd = mu.map((m, j) => Math.sqrt(X.reduce((s, r) => s + (r[j] - m) ** 2, 0) / M));
+  return x => x.map((v, j) => sd[j] > 0 ? (v - mu[j]) / sd[j] : 0);
+}
+function scale01(X) { const f = fitScale(X); return X.map(f); }
+function standardise(X) { const f = fitStd(X); return X.map(f); }
+
+function bandwidth(opt) { return opt.enc === 'angle' ? opt.range : PI * opt.t; }
+function ampState(x) { const nrm = Math.hypot(...x); return nrm > 0 ? x.map(v => v / nrm) : x.map((_, k) => k === 0 ? 1 : 0); }
+
+function zzState(th) {
+  const n = th.length, N = 1 << n, a = 1 / Math.sqrt(N), out = [];
+  for (let s = 0; s < N; s++) {
+    const z = th.map((_, k) => (s >> (n - 1 - k)) & 1 ? -1 : 1);
+    let d = 0; for (let i = 0; i < n; i++) { d += th[i] * z[i]; for (let j = i + 1; j < n; j++) d += th[i] * th[j] / PI * z[i] * z[j]; }
+    d = -d / 2; out.push([a * Math.cos(d), a * Math.sin(d)]);
+  }
+  return out;
+}
+
+function makeEnc(Xfit, opt) {
+  const s01 = fitScale(Xfit);
+  if (opt.enc === 'basis') {
+    const m = 1 << opt.bits;
+    return { rep: x => s01(x).map(s => Math.max(0, Math.min(Math.floor(s * m), m - 1))), k: (a, b) => a.every((v, i) => v === b[i]) ? 1 : 0 };
+  }
+  if (opt.enc === 'amplitude') {
+    const z = opt.std ? fitStd(Xfit) : (x => x);
+    return { rep: x => ampState(z(x)), k: (a, b) => { let d = 0; for (let i = 0; i < a.length; i++) d += a[i] * b[i]; return d * d; } };
+  }
+  const c = bandwidth(opt);
+  if (opt.enc === 'time' && opt.inter) {
+    return { rep: x => zzState(s01(x).map(s => s * c)), k: (a, b) => { let re = 0, im = 0; for (let i = 0; i < a.length; i++) { const [p, q] = a[i], [r, t] = b[i]; re += p * r + q * t; im += p * t - q * r; } return re * re + im * im; } };
+  }
+
+  return { rep: x => s01(x).map(s => s * c), k: (a, b) => { let p = 1; for (let i = 0; i < a.length; i++) p *= Math.cos((a[i] - b[i]) / 2) ** 2; return p; } };
+}
+function angles(X, opt) { const e = makeEnc(X, opt); return X.map(e.rep); }
+function basisBins(X, bits) { const e = makeEnc(X, { enc: 'basis', bits }); return X.map(e.rep); }
+function kernel(X, opt) {
+  const e = makeEnc(X, opt), R = X.map(e.rep), M = X.length, K = [];
+  for (let i = 0; i < M; i++) K.push(new Array(M));
+  for (let i = 0; i < M; i++) { K[i][i] = e.k(R[i], R[i]); for (let j = i + 1; j < M; j++) K[i][j] = K[j][i] = e.k(R[i], R[j]); }
+  return K;
+}
+function cost(enc, n, bits, inter) {
+  if (enc === 'basis') return { q: n * bits, cx: 0, g: n * bits };
+  // General real-amplitude state preparation (uniformly controlled RY rotations) needs 2^q - 2 CNOTs; some states need fewer.
+  if (enc === 'amplitude') { const q = Math.max(1, Math.ceil(Math.log2(n))); return { q, cx: q > 1 ? (1 << q) - 2 : 0, g: (1 << q) - 1 }; }
+  if (enc === 'time' && inter) return { q: n, cx: n * (n - 1), g: 2 * n + n * (n - 1) / 2 };
+  return { q: n, cx: 0, g: n };
+}
+function gapStats(K, y) {
+  let w = 0, nw = 0, b = 0, nb = 0;
+  for (let i = 0; i < y.length; i++) for (let j = 0; j < y.length; j++) if (i !== j) { if (y[i] === y[j]) { w += K[i][j]; nw++; } else { b += K[i][j]; nb++; } }
+  return { within: w / nw, between: b / nb, gap: w / nw - b / nb, avg: (w + b) / (nw + nb) };
+}
+
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function gauss(r) { let u = 0; while (u === 0) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * PI * r()); }
+function poisson(lam, r) { if (lam > 30) return Math.max(0, Math.round(lam + Math.sqrt(lam) * gauss(r))); const L = Math.exp(-lam); let k = 0, p = 1; do { k++; p *= r(); } while (p > L); return k - 1; }
+
+function shotEst(K, S, r) {
+  if (!S) return K;
+  let c;
+  if (S * K < 30) c = Math.min(S, poisson(S * K, r));
+  else if (S * (1 - K) < 30) c = S - Math.min(S, poisson(S * (1 - K), r));
+  else c = Math.round(S * K + Math.sqrt(S * K * (1 - K)) * gauss(r));
+  return Math.max(0, Math.min(S, c)) / S;
+}
+function shotKernel(K, S, seed) {
+  if (!S) return K;
+  const r = rng(seed), M = K.length, out = K.map(row => row.slice());
+  for (let i = 0; i < M; i++) for (let j = i + 1; j < M; j++) out[i][j] = out[j][i] = shotEst(K[i][j], S, r);
+  return out;
+}
+
+function looAcc(X, y, opt, shots, seed) {
+  const M = X.length, r = rng(seed || 11);
+  let ok = 0, und = 0;
+  for (let i = 0; i < M; i++) {
+    const rest = X.filter((_, j) => j !== i), e = makeEnc(rest, opt), a = e.rep(X[i]);
+    const s = [0, 0], c = [0, 0];
+    for (let j = 0; j < M; j++) if (j !== i) { s[y[j]] += shotEst(e.k(a, e.rep(X[j])), shots, r); c[y[j]]++; }
+    if (!c[0] || !c[1]) { und++; continue; }
+    const m0 = s[0] / c[0], m1 = s[1] / c[1];
+    if (Math.abs(m0 - m1) < 1e-12) und++; else if ((m1 > m0 ? 1 : 0) === y[i]) ok++;
+  }
+  return { acc: ok / M, und };
+}
+
+
+const KRR_LAM = 0.1;
+function looKRR(X, y, opt, shots, seed) {
+  const M = X.length, t = y.map(v => v ? 1 : -1), r = rng(seed || 13); let ok = 0, und = 0;
+  for (let i = 0; i < M; i++) {
+    const idx = [...Array(M).keys()].filter(j => j !== i), rest = idx.map(j => X[j]), e = makeEnc(rest, opt), R = rest.map(e.rep), a = e.rep(X[i]);
+    const K = R.map((p, u) => R.map((q, v) => u === v ? 1 + KRR_LAM : (v > u ? shotEst(e.k(p, q), shots, r) : 0)));
+    for (let u = 0; u < K.length; u++) for (let v = 0; v < u; v++) K[u][v] = K[v][u];
+    const al = solve(K, idx.map(j => t[j])), f = R.reduce((s, q, u) => s + al[u] * shotEst(e.k(a, q), shots, r), 0);
+    if (Math.abs(f) <= 1e-9) und++; else if (Math.sign(f) === t[i]) ok++;
+  }
+  return { acc: ok / M, und };
+}
+
+function freqSet(c, L) {
+  const out = [];
+  for (let k2 = 0; k2 <= L; k2++) for (let k1 = -L; k1 <= L; k1++) if (k2 > 0 || k1 >= 0) out.push([k1, k2]);
+  return out.map(([k1, k2]) => ({ k1, k2, n1: k1 * c / (2 * PI), n2: k2 * c / (2 * PI) }));
+}
+
+function fourierRow(s, c, F) {
+  const row = [];
+  for (const f of F) { const w = c * (f.k1 * s[0] + f.k2 * s[1]); if (f.k1 === 0 && f.k2 === 0) row.push(1); else row.push(Math.cos(w), Math.sin(w)); }
+  return row;
+}
+function solve(A, b) {
+  const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+  for (let col = 0; col < n; col++) {
+    let p = col; for (let r = col + 1; r < n; r++) if (Math.abs(M[r][col]) > Math.abs(M[p][col])) p = r;
+    [M[col], M[p]] = [M[p], M[col]];
+    const d = M[col][col] || 1e-12;
+    for (let r = 0; r < n; r++) if (r !== col) { const f = M[r][col] / d; if (f) for (let k = col; k <= n; k++) M[r][k] -= f * M[col][k]; }
+  }
+  return M.map((r, i) => r[n] / (r[i] || 1e-12));
+}
+
+function ridge(Phi, t, lam) {
+  const p = Phi[0].length, A = [...Array(p)].map(() => new Array(p).fill(0)), b = new Array(p).fill(0);
+  for (let r = 0; r < Phi.length; r++) { const f = Phi[r]; for (let i = 0; i < p; i++) { b[i] += f[i] * t[r]; for (let j = i; j < p; j++) A[i][j] += f[i] * f[j]; } }
+  for (let i = 0; i < p; i++) { A[i][i] += lam; for (let j = 0; j < i; j++) A[i][j] = A[j][i]; }
+  return solve(A, b);
+}
+const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
+
+function fourierFit(X2, y, c, L, lam = 0.01) {
+  const F = freqSet(c, L), t = y.map(v => v ? 1 : -1), M = X2.length;
+  const s01 = fitScale(X2), Phi = X2.map(x => fourierRow(s01(x), c, F)), w = ridge(Phi, t, lam);
+  const train = Phi.filter((f, i) => Math.sign(dot(f, w)) === t[i]).length / M;
+  let ok = 0; const wrong = [];
+  for (let i = 0; i < M; i++) {
+    const rest = X2.filter((_, j) => j !== i), sc = fitScale(rest);
+    const wi = ridge(rest.map(x => fourierRow(sc(x), c, F)), t.filter((_, j) => j !== i), lam);
+    if (Math.sign(dot(fourierRow(sc(X2[i]), c, F), wi)) === t[i]) ok++; else wrong.push(i);
+  }
+  return { w, F, s01, train, loo: ok / M, wrong, nfeat: Phi[0].length, f: s => dot(fourierRow(s, c, F), w) };
+}
+
+function taskPower(S2, y, nu1, nu2) {
+  const t = y.map(v => v ? 1 : -1), m = t.reduce((a, b) => a + b, 0) / t.length;
+  let re = 0, im = 0; S2.forEach((s, i) => { const w = 2 * PI * (nu1 * s[0] + nu2 * s[1]); re += (t[i] - m) * Math.cos(w); im += (t[i] - m) * Math.sin(w); });
+  return (re * re + im * im) / (t.length * t.length);
+}
+
+function refGrid() { const g = []; for (let b = 0; b <= 6; b++) for (let a = -6; a <= 6; a++) if ((b > 0 || a > 0)) g.push([a / 2, b / 2]); return g; }
+
+function freqMatch(S2, y, c, L) {
+  const allowed = freqSet(c, L).filter(f => f.k1 || f.k2).map(f => [f.n1, f.n2]);
+  const key = p => p.map(v => v.toFixed(6)).join(',');
+  const pool = new Map(); [...refGrid(), ...allowed].forEach(p => pool.set(key(p), p));
+  let tot = 0, hit = 0; const ak = new Set(allowed.map(key));
+  pool.forEach((p, k) => { const v = taskPower(S2, y, p[0], p[1]); tot += v; if (ak.has(k)) hit += v; });
+  return tot > 0 ? hit / tot : 0;
+}
+
+function offDiag(K) { const v = []; for (let i = 0; i < K.length; i++) for (let j = i + 1; j < K.length; j++) v.push(K[i][j]); const m = v.reduce((a, b) => a + b, 0) / v.length; return { v, mean: m, sd: Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / v.length) }; }
+
+function kpca(K) {
+  const M = K.length, rm = K.map(r => r.reduce((a, b) => a + b, 0) / M), gm = rm.reduce((a, b) => a + b, 0) / M;
+  const C = K.map((r, i) => r.map((v, j) => v - rm[i] - rm[j] + gm));
+  const tr = C.reduce((s, r, i) => s + r[i], 0), vecs = [], vals = [];
+  for (let c = 0; c < 2; c++) {
+    let v = [...Array(M)].map((_, i) => 1 + Math.sin(i + 1 + c)), lam = 0;
+    for (let it = 0; it < 500; it++) {
+      for (const u of vecs) { const d = dot(v, u); v = v.map((x, i) => x - d * u[i]); }
+      const w = C.map(r => dot(r, v)), n = Math.hypot(...w); if (n < 1e-14) { v = v.map(() => 0); lam = 0; break; }
+      const nv = w.map(x => x / n); const diff = Math.hypot(...nv.map((x, i) => x - v[i])); v = nv; lam = n; if (diff < 1e-11) break;
+    }
+    let big = 0; v.forEach(x => { if (Math.abs(x) > Math.abs(big)) big = x; }); if (big < 0) v = v.map(x => -x);
+    vecs.push(v); vals.push(lam);
+  }
+  return { xy: [...Array(M)].map((_, i) => [vecs[0][i] * Math.sqrt(vals[0]), vecs[1][i] * Math.sqrt(vals[1])]), ev: vals.map(l => tr > 1e-12 ? l / tr : 0) };
+}
+
+function pairSplit(K, y, B) {
+  const same = [], diff = [];
+  for (let i = 0; i < K.length; i++) for (let j = i + 1; j < K.length; j++) (y[i] === y[j] ? same : diff).push(K[i][j]);
+  const hist = v => { const h = new Array(B).fill(0); v.forEach(x => h[Math.min(B - 1, Math.floor(x * B))]++); return h.map(c => c / (v.length || 1)); };
+  const hs = hist(same), hd = hist(diff), mean = v => v.reduce((a, b) => a + b, 0) / (v.length || 1);
+  return { hs, hd, ms: mean(same), md: mean(diff), ns: same.length, nd: diff.length, overlap: hs.reduce((a, p, i) => a + Math.min(p, hd[i]), 0) };
+}
+
+function rbfKernel(X) {
+  const S = scale01(X), n = S[0].length, all = S.flat(), mu = all.reduce((a, b) => a + b, 0) / all.length;
+  const v = all.reduce((a, b) => a + (b - mu) ** 2, 0) / all.length, gam = 1 / (n * (v || 1));
+  return S.map(a => S.map(b => Math.exp(-gam * a.reduce((s, x, k) => s + (x - b[k]) ** 2, 0))));
+}
+
+function pctRank(v) {
+  const idx = v.map((x, i) => i).sort((a, b) => v[a] - v[b]), r = new Array(v.length);
+  for (let s = 0; s < idx.length;) { let e = s; while (e + 1 < idx.length && v[idx[e + 1]] === v[idx[s]]) e++; for (let k = s; k <= e; k++) r[idx[k]] = (s + e) / 2; s = e + 1; }
+  return r.map(x => v.length > 1 ? x / (v.length - 1) : 0.5);
+}
+function distortion(Kc, Kq, y) {
+  const P = []; for (let i = 0; i < y.length; i++) for (let j = i + 1; j < y.length; j++) P.push({ i, j, c: Kc[i][j], q: Kq[i][j], same: y[i] === y[j] });
+  const rc = pctRank(P.map(p => p.c)), rq = pctRank(P.map(p => p.q)); P.forEach((p, k) => { p.rc = rc[k]; p.rq = rq[k]; });
+  const m = 0.5; let sxy = 0, sxx = 0, syy = 0; P.forEach(p => { sxy += (p.rc - m) * (p.rq - m); sxx += (p.rc - m) ** 2; syy += (p.rq - m) ** 2; });
+  const cnt = f => P.filter(f).length;
+  return { P, rho: sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : 0,
+    togDiff: cnt(p => !p.same && p.rq - p.rc > 0.3), apartSame: cnt(p => p.same && p.rq - p.rc < -0.3),
+    togSame: cnt(p => p.same && p.rq - p.rc > 0.3), apartDiff: cnt(p => !p.same && p.rq - p.rc < -0.3) };
+}
+
+function addNoise(X, k) { if (!k) return X; const r = rng(97); const N = X.map(() => [...Array(k)].map(() => r())); return X.map((row, i) => [...row, ...N[i]]); }
+if (typeof module !== 'undefined') module.exports = { looKRR, pctRank, kpca, pairSplit, rbfKernel, distortion, PI, fitScale, scale01, standardise, makeEnc, angles, basisBins, ampState, zzState, kernel, cost, gapStats, looAcc, shotKernel, shotEst, rng, freqSet, fourierFit, taskPower, freqMatch, offDiag, addNoise, bandwidth };
+const $=id=>document.getElementById(id);
+const st={ds:'chai',tab:'states',view:'one',enc:'angle',bits:2,range:PI,t:1,inter:false,std:false,feats:[0,1],fx:0,fy:1,sel:0,sel2:null,L:1,noise:0,shots:0,chal:null};
+const BUD={q:6,cx:10},NAMES={basis:'Basis',amplitude:'Amplitude',angle:'Angle',time:'Time-evolution'},ENCS=['basis','amplitude','angle','time'];
+const opt=e=>({enc:e||st.enc,bits:st.bits,range:st.range,t:st.t,inter:st.inter&&st.tab==='sim',std:st.std});
+const D=()=>DATA[st.ds],XA=()=>D().X.map(r=>st.feats.map(k=>r[k]));
+
+const css=v=>{const e=document.createElement('i');e.style.color=`var(${v})`;document.body.appendChild(e);const c=getComputedStyle(e).color;e.remove();return c};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const fmt=(v,d=3)=>(Math.abs(v)<5e-4?0:v).toFixed(d);
+const isDark=()=>{const t=document.documentElement.dataset.theme;return t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches)};
+function mark(x,y,c,r=6,extra=''){return c?`<rect x="${x-r}" y="${y-r}" width="${2*r}" height="${2*r}" fill="var(--acc)" ${extra}/>`:`<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="var(--c0)" stroke-width="2" ${extra}/>`}
+function ring(x,y,lab){return `<circle cx="${x}" cy="${y}" r="12" fill="none" stroke="var(--ink)" stroke-width="2"/>`+(lab?`<text x="${x+14}" y="${y-10}" font-size="13" font-weight="600" fill="var(--ink)">${lab}</text>`:'')}
+function costHTML(e){const c=cost(e,st.feats.length,st.bits,st.inter&&st.tab==='sim'&&e==='time'),ok=c.q<=BUD.q&&c.cx<=BUD.cx;
+  return {c,ok,txt:`${c.q} qubit${c.q===1?'':'s'} · ${e==='amplitude'&&c.cx?'up to ':''}${c.cx} CNOT${c.cx===1?'':'s'}`}}
+const memo=new Map();
+function LA(X,o,shots){const k=JSON.stringify([st.ds,st.feats,st.tab==='spec'?st.noise:0,o,shots||0]);if(!memo.has(k)){if(memo.size>300)memo.clear();const a=looAcc(X,D().y,o,shots,23),b=looKRR(X,D().y,o,shots,29);a.krr=b.acc;a.kund=b.und;memo.set(k,a)}return memo.get(k)}
+const pc=v=>Math.round(v*100)+'%';
+function drawScatter(){
+  const s=$('sc'),d=D(),W=s.clientWidth,H=s.clientHeight,m={l:46,r:12,t:10,b:38},fx=st.fx,fy=st.fy;
+  const X=d.X,lo=[fx,fy].map(j=>Math.min(...X.map(r=>r[j]))),hi=[fx,fy].map(j=>Math.max(...X.map(r=>r[j])));
+  const px=v=>m.l+(v-lo[0])/(hi[0]-lo[0])*(W-m.l-m.r),py=v=>H-m.b-(v-lo[1])/(hi[1]-lo[1])*(H-m.t-m.b);
+  let g=specMap(m,W,H)+`<rect x="${m.l}" y="${m.t}" width="${W-m.l-m.r}" height="${H-m.t-m.b}" fill="none" stroke="var(--ln)"/>`;
+  if(st.enc==='basis'&&st.tab==='states'){const n=1<<st.bits;for(let k=1;k<n;k++){const a=m.l+k/n*(W-m.l-m.r),b=m.t+k/n*(H-m.t-m.b);g+=`<line x1="${a}" y1="${m.t}" x2="${a}" y2="${H-m.b}" stroke="var(--ln)" stroke-dasharray="4 3"/><line x1="${m.l}" y1="${b}" x2="${W-m.r}" y2="${b}" stroke="var(--ln)" stroke-dasharray="4 3"/>`}}
+  g+=`<text x="${(W+m.l)/2}" y="${H-8}" text-anchor="middle" font-size="13" fill="var(--mut)">${esc(d.f[fx])}</text><text transform="translate(14 ${(H-m.b+m.t)/2}) rotate(-90)" text-anchor="middle" font-size="13" fill="var(--mut)">${esc(d.f[fy])}</text>`;
+  g+=`<text x="${m.l-6}" y="${H-m.b}" text-anchor="end" font-size="12" fill="var(--mut)">${lo[1]}</text><text x="${m.l-6}" y="${m.t+10}" text-anchor="end" font-size="12" fill="var(--mut)">${hi[1]}</text><text x="${m.l}" y="${H-m.b+15}" font-size="12" fill="var(--mut)">${lo[0]}</text><text x="${W-m.r}" y="${H-m.b+15}" text-anchor="end" font-size="12" fill="var(--mut)">${hi[0]}</text>`;
+  X.forEach((r,i)=>{g+=mark(px(r[fx]),py(r[fy]),d.y[i],5.5,`data-i="${i}" style="cursor:pointer"`)});
+  if(st.tab==='spec'&&ROT(st.enc)){const {fit}=getFit();fit.wrong.forEach(i=>{g+=`<circle cx="${px(X[i][fx])}" cy="${py(X[i][fy])}" r="10" fill="none" stroke="var(--ink)" stroke-width="1.6" stroke-dasharray="3 2"/>`})}
+  if(st.sel!=null)g+=ring(px(X[st.sel][fx]),py(X[st.sel][fy]),st.tab==='sim'?'A':'');
+  if(st.tab==='sim'&&st.sel2!=null)g+=ring(px(X[st.sel2][fx]),py(X[st.sel2][fy]),'B');
+  s.innerHTML=g;
+}
+function bloch(cx,cy,R,thetas,y,sel,title,small,L){
+  L=L||['|0⟩','|1⟩','|+⟩','|−⟩'];const fs=small?11:13;let g=`<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="var(--ln)" stroke-width="2"/><line x1="${cx}" y1="${cy-R}" x2="${cx}" y2="${cy+R}" stroke="var(--ln)"/><line x1="${cx-R}" y1="${cy}" x2="${cx+R}" y2="${cy}" stroke="var(--ln)" stroke-dasharray="3 3"/>`;
+  g+=`<text x="${cx}" y="${cy-R-5}" text-anchor="middle" font-size="${fs}" fill="var(--mut)">${L[0]}</text><text x="${cx}" y="${cy+R+fs+2}" text-anchor="middle" font-size="${fs}" fill="var(--mut)">${L[1]}</text>`;
+  if(!small)g+=`<text x="${cx+R+6}" y="${cy+4}" font-size="13" fill="var(--mut)">${L[2]}</text><text x="${cx-R-6}" y="${cy+4}" text-anchor="end" font-size="13" fill="var(--mut)">${L[3]}</text>`;
+  g+=`<text x="${cx}" y="${cy+R+(small?28:38)}" text-anchor="middle" font-size="${small?12:14}" font-weight="600" fill="var(--ink)">${esc(title)}</text>`;
+  const r0=small?4:5;thetas.forEach((th,i)=>{const r=R;g+=mark(cx+r*Math.sin(th),cy-r*Math.cos(th),y[i],r0)});
+  if(sel!=null){const th=thetas[sel],r=R;g+=`<line x1="${cx}" y1="${cy}" x2="${cx+R*Math.sin(th)}" y2="${cy-R*Math.cos(th)}" stroke="var(--ink)" stroke-width="2.5"/>`}
+  return g;
+}
+function drawStates(){
+  const s=$('st'),d=D(),X=XA(),n=st.feats.length,W=s.clientWidth,H=s.clientHeight,i=st.sel;let g='',note='',rd='';
+  const fn=st.feats.map(k=>d.f[k].replace(/ \(.*\)/,''));
+  if(st.enc==='basis'){
+    const B=basisBins(X,st.bits),bits=B[i].map(v=>v.toString(2).padStart(st.bits,'0')).join(''),key=q=>q.join(','),same=B.filter(q=>key(q)===key(B[i])).length-1,used=new Set(B.map(key)).size,alone=B.filter(q=>B.filter(p=>key(p)===key(q)).length===1).length;
+    if(n===2){const m=1<<st.bits,c=Math.min((W-60)/m,(H-60)/m),ox=(W-c*m)/2,oy=10;
+      for(let a=0;a<m;a++)for(let b=0;b<m;b++){const X0=ox+a*c,Y0=oy+(m-1-b)*c;g+=`<rect x="${X0}" y="${Y0}" width="${c-3}" height="${c-3}" rx="4" fill="none" stroke="var(--ln)"/>`;
+        const ins=B.map((q,k)=>q[0]===a&&q[1]===b?k:-1).filter(k=>k>=0),cols=Math.ceil(Math.sqrt(ins.length)),sz=Math.min(6,(c-12)/(2.6*cols||1));ins.forEach((k,j)=>{g+=mark(X0+8+sz+(j%cols)*sz*2.6,Y0+8+sz+Math.floor(j/cols)*sz*2.6,d.y[k],sz)});
+        if(a===B[i][0]&&b===B[i][1])g+=`<rect x="${X0-2}" y="${Y0-2}" width="${c+1}" height="${c+1}" rx="5" fill="none" stroke="var(--ink)" stroke-width="2.5"/>`;}
+      g+=`<text x="${W/2}" y="${H-8}" text-anchor="middle" font-size="13" fill="var(--mut)">Each box is one basis state (${m*m} in total, ${2*st.bits} qubits)</text>`;
+    } else {
+      const tot=2**(n*st.bits),big=(v,l)=>`<text x="${W/2}" y="${l}" text-anchor="middle" font-family="Red Hat Display" font-size="40" fill="var(--acc)">${v}</text>`,lab=(v,l)=>`<text x="${W/2}" y="${l}" text-anchor="middle" font-size="14" fill="var(--mut)">${v}</text>`;
+      g=big(n*st.bits,H*.2)+lab('qubits needed',H*.2+22)+big(tot>1e6?'2^'+n*st.bits:tot.toLocaleString(),H*.5)+lab('possible basis states',H*.5+22)+big(`${alone} of ${X.length}`,H*.8)+lab('readings alone in their own state',H*.8+22);
+    }
+    note='Every point snaps to one basis state. Points in different states are orthogonal, so their similarity is 0.';
+    rd=`<div>Selected point is <span class="mono">|${bits}⟩</span></div><div>Other points in the same state: <b>${same}</b></div><div>Distinct states used: ${used}</div>`;
+  } else if(st.enc==='amplitude'){
+    const A=(st.std?standardise(X):X).map(ampState);
+    if(n===2){const th=A.map(a=>2*Math.atan2(a[1],a[0])),R=Math.min(W,H)/2-50;g=bloch(W/2,H/2-10,R,th,d.y,i,'1 qubit holds both features');
+      rd=`<div class="mono">${fmt(A[i][0])}|0⟩ + ${fmt(A[i][1])}|1⟩</div>`;}
+    else{const q=Math.ceil(Math.log2(n)),bw=(W-60)/n,mid=H/2;g=`<line x1="30" y1="${mid}" x2="${W-30}" y2="${mid}" stroke="var(--ln)"/>`;
+      A[i].forEach((v,k)=>{const h=v*(H/2-50);g+=`<rect x="${30+k*bw+6}" y="${h>0?mid-h:mid}" width="${bw-12}" height="${Math.abs(h)}" fill="${d.y[i]?'var(--acc)':'var(--c0)'}"/><text x="${30+k*bw+bw/2}" y="${H-12}" text-anchor="middle" font-size="11" fill="var(--mut)">${esc(fn[k].slice(0,8))}</text><text x="${30+k*bw+bw/2}" y="${h>0?mid-h-4:mid-h+14}" text-anchor="middle" font-size="11" fill="var(--ink)">${fmt(v,2)}</text>`});
+      g+=`<text x="${W/2}" y="18" text-anchor="middle" font-size="13" fill="var(--mut)">Amplitudes of the selected reading (${q} qubits, ${2**q} slots)</text>`;rd=`<div>Largest amplitude: ${esc(fn[A[i].map(Math.abs).indexOf(Math.max(...A[i].map(Math.abs)))])}</div>`;}
+    note=st.std?'Each feature was standardised first, then the whole vector was normalised.':'The raw vector is normalised, so only its direction survives. A feature with big numbers takes most of the amplitude.';
+  } else {
+    const T=angles(X,opt()),cols=Math.min(n,4),rows=Math.ceil(n/cols),small=n>2,R=Math.max(22,Math.min(W/(2*cols)-(small?26:44),H/(2*rows)-(small?34:56)));
+    for(let k=0;k<n;k++){const cx=W/(2*cols)*(2*(k%cols)+1),cy=H/(2*rows)*(2*Math.floor(k/cols)+1)-(small?10:10);g+=bloch(cx,cy,R,T.map(r=>r[k]),d.y,i,(small?'':'Qubit '+(k+1)+': ')+fn[k],small,st.enc==='time'?['|+⟩','|−⟩','|+i⟩','|−i⟩']:null)}
+    note=st.enc==='angle'?'Each feature becomes the rotation angle of its own qubit. Nearby values give nearby states.':'Hadamard, then a Z rotation by θ = t · π · (scaled feature). The states lie on the equator of the Bloch sphere, seen here from above. Larger t spreads them further round. With no interaction terms the similarities equal those of angle encoding with range [0, t·π].'+(st.inter?' Interaction terms apply only in the Similarity tab: they entangle the qubits, so one circle per qubit could not show the state.':'');
+    rd=n===2?`<div>θ₁ = ${fmt(T[i][0],2)} rad, θ₂ = ${fmt(T[i][1],2)} rad</div>`:`<div>${n} qubits, one per feature</div>`;
+  }
+  s.innerHTML=g;$('mnote').textContent=note;
+  const ch=costHTML(st.enc);
+  $('read').innerHTML=`<div style="margin-bottom:4px">Selected: ${esc(d.c[d.y[i]])} reading</div>`+rd+`<div class="cost ${ch.ok?'':'over'}">Cost: ${ch.txt}<br>${ch.ok?'Within':'Over'} budget (${BUD.q} qubits, ${BUD.cx} CNOTs)</div>`;
+}
+function heat(g,K,ord,ox,oy,sz,n0,dark){const M=ord.length,c=sz/M;
+  for(let a=0;a<M;a++)for(let b=0;b<M;b++){const v=K[ord[a]][ord[b]];g.fillStyle=`hsl(222 55% ${dark?10+v*80:97-v*80}%)`;g.fillRect(ox+b*c,oy+a*c,c+.5,c+.5)}
+  g.strokeStyle=css('--mut');g.lineWidth=1.5;g.beginPath();g.moveTo(ox+n0*c,oy);g.lineTo(ox+n0*c,oy+sz);g.moveTo(ox,oy+n0*c);g.lineTo(ox+sz,oy+n0*c);g.stroke();
+  g.strokeStyle=css('--ln');g.lineWidth=1;g.strokeRect(ox,oy,sz,sz)}
+function drawHeat(){
+  const cv=$('hm'),d=D(),X=XA(),dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;
+  const g=cv.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,W,H);const dark=isDark();
+  const ord=d.y.map((c,k)=>[c,k]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(p=>p[1]),M=ord.length,n0=d.y.filter(v=>v===0).length;
+  const base=Math.max(n0,M-n0)/M;g.font='12px "Red Hat Text",system-ui,sans-serif';g.textAlign='center';
+  if(st.view==='cq'){
+    st.hm=null;const Kq=kernel(X,opt()),Kc=rbfKernel(X),dz=distortion(Kc,Kq,d.y),ink=css('--ink'),mut=css('--mut'),c0=css('--c0'),ln=css('--ln');
+    const sz=Math.min(W-70,H-60),ox=(W-sz)/2+16,oy=8,px=v=>ox+v*sz,py=v=>oy+sz-v*sz;st.pts=[];
+    g.strokeStyle=ln;g.lineWidth=1;g.strokeRect(ox,oy,sz,sz);g.strokeStyle=mut;g.lineWidth=1.5;g.setLineDash([5,4]);g.beginPath();g.moveTo(px(0),py(0));g.lineTo(px(1),py(1));g.stroke();g.setLineDash([]);
+    g.fillStyle=mut;g.font='12px "Red Hat Text",system-ui,sans-serif';[0,.5,1].forEach(v=>{g.textAlign='center';g.fillText(v,px(v),oy+sz+14);g.textAlign='right';g.fillText(v,ox-5,py(v)+4)});
+    g.textAlign='center';g.fillText('rank of the pair under the classical RBF kernel',ox+sz/2,oy+sz+30);g.save();g.translate(ox-30,oy+sz/2);g.rotate(-Math.PI/2);g.fillText('rank under '+NAMES[st.enc]+' encoding',0,0);g.restore();
+    g.fillStyle=mut;g.textAlign='left';g.fillText('pushed together',px(.03),py(.95));g.textAlign='right';g.fillText('pulled apart',px(.97),py(.05));g.textAlign='center';
+    dz.P.forEach(p=>{if(!p.same)return;g.fillStyle=c0;g.globalAlpha=.5;g.beginPath();g.arc(px(p.rc),py(p.rq),3,0,7);g.fill();st.pts.push([px(p.rc),py(p.rq),p.i,p.j])});g.globalAlpha=1;
+    dz.P.forEach(p=>{if(p.same)return;g.strokeStyle=ink;g.lineWidth=1.2;g.beginPath();g.arc(px(p.rc),py(p.rq),3,0,7);g.stroke();st.pts.push([px(p.rc),py(p.rq),p.i,p.j])});
+    let sp=null;if(st.sel!=null&&st.sel2!=null){const a=Math.min(st.sel,st.sel2),b=Math.max(st.sel,st.sel2);sp=dz.P.find(p=>p.i===a&&p.j===b);if(sp){g.strokeStyle=ink;g.lineWidth=2.5;g.beginPath();g.arc(px(sp.rc),py(sp.rq),9,0,7);g.stroke()}}
+    $('mnote').textContent='Each dot is a pair of points, placed by how similar the pair is compared with all other pairs (0 = least similar, 1 = most). On the dashed line the encoding keeps the classical order. Above it the encoding pushes the pair together, below it pulls them apart.';
+    $('mleg').innerHTML='<span><svg width="12" height="12"><circle cx="6" cy="6" r="4" fill="var(--c0)" fill-opacity=".5"/></svg> same class</span><span><svg width="12" height="12"><circle cx="6" cy="6" r="4" fill="none" stroke="var(--ink)" stroke-width="1.5"/></svg> different class</span><span>Click a dot to see the pair</span>';
+    let ab='';if(sp)ab=`<div style="margin-bottom:6px">Pair A, B: classical ${fmt(sp.c,2)} (rank ${fmt(sp.rc,2)}) → quantum ${fmt(sp.q,2)} (rank ${fmt(sp.rq,2)})</div>`;
+    $('read').innerHTML=ab+`<div>Rank agreement with the classical kernel: <b>ρ = ${fmt(dz.rho,2)}</b></div><div style="margin-top:6px">Pairs whose rank moved by more than 0.3</div><table class="cmp"><tr><th></th><th>Same class</th><th>Different class</th></tr><tr><td>Pushed together</td><td>${dz.togSame}</td><td class="${dz.togDiff?'bad':''}">${dz.togDiff}</td></tr><tr><td>Pulled apart</td><td class="${dz.apartSame?'bad':''}">${dz.apartSame}</td><td>${dz.apartDiff}</td></tr></table><div class="note" style="margin-top:6px">Out of ${dz.P.length} pairs. Ranks ignore any smooth reshaping, such as a wider or narrower kernel, so only changes in order count. Moves that work against the classes are shown in orange. The RBF kernel uses the same scaled features; its ranks depend only on distance.${dz.P.filter(p=>p.q===0).length/dz.P.length>=0.5?` ${pc(dz.P.filter(p=>p.q===0).length/dz.P.length)} of pairs are exactly 0 under this encoding, so they share one middle rank (the flat band).`:''}</div>`;
+    return;
+  }
+  if(st.view==='map'){
+    const cw=W/2,chh=H/2,pad=16;st.hm=null;st.pts=[];const ink=css('--ink'),mut=css('--mut'),acc=css('--acc'),c0=css('--c0'),ln=css('--ln');
+    const res=ENCS.map((e,k)=>{const K=kernel(X,opt(e)),p=kpca(K),ox=(k%2)*cw,oy=Math.floor(k/2)*chh,x0=ox+pad,y0=oy+22,w=cw-2*pad,h=chh-50;
+      const xs=p.xy.map(q=>q[0]),ys=p.xy.map(q=>q[1]),r=Math.max(...xs.map(Math.abs),...ys.map(Math.abs),1e-9)*1.08,sx=v=>x0+w/2+v/r*Math.min(w,h)/2,sy=v=>y0+h/2-v/r*Math.min(w,h)/2;
+      g.strokeStyle=ln;g.lineWidth=1;g.strokeRect(x0+w/2-Math.min(w,h)/2,y0+h/2-Math.min(w,h)/2,Math.min(w,h),Math.min(w,h));
+      g.fillStyle=ink;g.font='600 13px "Red Hat Text",system-ui,sans-serif';g.fillText(NAMES[e]+(e===st.enc?' (current)':''),ox+cw/2,oy+14);
+      p.xy.forEach((q,i)=>{const px=sx(q[0]),py=sy(q[1]);st.pts.push([px,py,i]);g.lineWidth=2;
+        if(d.y[i]){g.fillStyle=acc;g.fillRect(px-4,py-4,8,8)}else{g.strokeStyle=c0;g.beginPath();g.arc(px,py,4.5,0,7);g.stroke()}});
+      if(st.sel!=null){const q=p.xy[st.sel];g.strokeStyle=ink;g.lineWidth=2;g.beginPath();g.arc(sx(q[0]),sy(q[1]),10,0,7);g.stroke()}
+      const a=LA(X,opt(e));g.fillStyle=mut;g.font='12px "Red Hat Text",system-ui,sans-serif';const nd=new Set(p.xy.map(q=>q.map(v=>v.toFixed(6)).join(','))).size;g.fillText(`axes show ${pc(p.ev[0]+p.ev[1])} of spread · ridge ${pc(a.krr)}`+(nd<p.xy.length?` · ${nd} distinct states`:''),ox+cw/2,oy+chh-12);
+      return {e,ev:p.ev,acc:a.acc,krr:a.krr,nd}});
+    $('mnote').textContent='Each encoded state placed by its similarity to all the others (kernel PCA). Separate clusters mean the encoding keeps the classes apart. The ringed point is the same reading in all four maps.';
+    $('mleg').innerHTML='<span>Click a point to follow it across encodings</span>';
+    $('read').innerHTML=`<div style="margin-bottom:6px">Each map is a flat picture of the encoded states. The two axes are the directions along which the states differ most.</div><table class="cmp"><tr><th>Encoding</th><th>Spread shown</th><th>Ridge</th><th>Avg rule</th></tr>`+res.map(r=>`<tr${r.e===st.enc?' class="on"':''}><td>${NAMES[r.e]}</td><td>${pc(r.ev[0]+r.ev[1])}</td><td>${pc(r.krr)}</td><td>${pc(r.acc)}</td></tr>`).join('')+`</table><div class="note" style="margin-top:6px">If the axes show only a small share of the spread, the flat picture leaves out much of the structure, so check the similarity map too. Points in the same encoded state sit on top of each other. Ridge and Avg rule are leave-one-out accuracies (see One encoding).</div>`;
+    return;
+  }
+  if(st.view==='all'){
+    const cw=W/2,chh=H/2,sz=Math.min(cw-20,chh-44);st.hm=null;
+    const res=ENCS.map((e,k)=>{const K=kernel(X,opt(e)),ox=(k%2)*cw+(cw-sz)/2,oy=Math.floor(k/2)*chh+18;heat(g,K,ord,ox,oy,sz,n0,dark);
+      const a=LA(X,opt(e)),gs=gapStats(K,d.y),ch=costHTML(e);
+      g.fillStyle=css('--ink');g.font='600 13px "Red Hat Text",system-ui,sans-serif';g.fillText(NAMES[e]+(e===st.enc?' (current)':''),ox+sz/2,oy-5);
+      g.font='12px "Red Hat Text",system-ui,sans-serif';g.fillStyle=ch.ok?css('--mut'):css('--warn');g.fillText(`ridge ${pc(a.krr)} · gap ${fmt(gs.gap,2)} · ${ch.c.q}q ${ch.c.cx}cx${ch.ok?'':' over'}`,ox+sz/2,oy+sz+15);
+      return {e,acc:a.acc,krr:a.krr,gap:gs.gap,ch}});
+    $('mnote').textContent='All four encodings on the same data. Look for clear dark blocks on the diagonal and a light off-diagonal.';
+    $('mleg').innerHTML='<span>Each map: kernel ridge accuracy · gap · qubits and CNOTs</span>';
+    $('read').innerHTML=`<table class="cmp"><tr><th>Encoding</th><th>Ridge</th><th>Avg rule</th><th>Gap</th><th>Budget</th></tr>`+res.map(r=>`<tr${r.e===st.enc?' class="on"':''}><td>${NAMES[r.e]}</td><td>${pc(r.krr)}</td><td>${pc(r.acc)}</td><td>${fmt(r.gap,2)}</td><td class="${r.ch.ok?'':'bad'}">${r.ch.ok?'fits':'over'}</td></tr>`).join('')+`</table><div class="note" style="margin-top:6px">Guessing the larger class every time gives ${Math.round(base*100)}%. <b>Gap</b> = average similarity within a class minus between classes. A good encoding has high accuracy, a clear gap and fits the budget.</div>`;
+    return;
+  }
+  const K=kernel(X,opt()),sz=Math.min(W-40,H-40),c=sz/M,ox=(W-sz)/2+10,oy=6;st.hm={ox,oy,c,ord};heat(g,K,ord,ox,oy,sz,n0,dark);
+  g.fillStyle=css('--mut');g.fillText(d.c[0],ox+n0*c/2,oy+sz+16);g.fillText(d.c[1],ox+n0*c+(M-n0)*c/2,oy+sz+16);
+  const pos=k=>ord.indexOf(k);if(st.sel!=null&&st.sel2!=null){g.strokeStyle=css('--ink');g.lineWidth=2;g.strokeRect(ox+pos(st.sel2)*c,oy+pos(st.sel)*c,c,c)}
+  $('mnote').textContent='Darker = more similar. Points are sorted by class, so clear blocks mean the encoding keeps each class together.'+(st.enc==='time'&&!st.inter?' Without interaction terms this map is identical to angle encoding with range [0, t·π].':'');
+  $('mleg').innerHTML='<span><svg width="14" height="14"><rect width="14" height="14" fill="hsl(222 55% '+(dark?10:97)+'%)" stroke="var(--ln)"/></svg> 0 (unrelated)</span><span><svg width="14" height="14"><rect width="14" height="14" fill="hsl(222 55% '+(dark?90:17)+'%)"/></svg> 1 (identical)</span><span>Click a cell or two points (A, B)</span>';
+  const r=LA(X,opt()),gs=gapStats(K,d.y),ch=costHTML(st.enc);
+  let ab='';if(st.sel!=null&&st.sel2!=null)ab=`<div style="margin:6px 0">K(A, B) = <b>${fmt(K[st.sel][st.sel2])}</b></div>`;
+  const M0=X.length,acc2=(v,u)=>u===M0?'<span class="big" style="font-size:20px">no decision</span>':`<span class="big">${pc(v)}</span>`;
+  const noDec=r.und===M0||r.kund===M0?'<div class="note" style="margin:4px 0">Every point is alone in its own state, so each held-out point has similarity 0 to all others and no class can be chosen.</div>':'';
+  const below=r.und<M0&&r.acc<base-0.05&&r.krr>r.acc+0.2?'<div class="note" style="margin:4px 0">The average rule is below guessing here while kernel ridge is not: the classes are kept apart, but not in a way that average similarity can use. The Map of states view shows why.</div>':'';
+  $('read').innerHTML=ab+`<div style="display:flex;gap:22px;flex-wrap:wrap"><div><div>Kernel ridge</div>${acc2(r.krr,r.kund)}</div><div><div>Average rule</div>${acc2(r.acc,r.und)}</div></div>`+noDec+below+
+   `<div class="note" style="margin:4px 0">Leave-one-out accuracy: each point is held out in turn, with scaling refitted without it. Kernel ridge fits a weighted sum of similarities to the other points (λ = ${KRR_LAM}). The average rule picks the class the point is more similar to on average.${r.und&&r.und<M0?` ${r.und} undecided for the average rule (counted wrong).`:''}${r.kund&&r.kund<M0?` ${r.kund} undecided for kernel ridge (counted wrong).`:''} Always guessing the larger class: ${pc(base)}.</div>`+
+   `<div>Average similarity between different points: <b>${fmt(gs.avg,2)}</b></div><div>Gap (within minus between): <b>${fmt(gs.gap,3)}</b></div><div class="cost ${ch.ok?'':'over'}">Cost: ${ch.txt}<br>${ch.ok?'Within':'Over'} budget (${BUD.q} qubits, ${BUD.cx} CNOTs)</div>`;
+}
+function featUI(){const d=D(),n=d.f.length,many=n>2;$('fctl').classList.toggle('hide',!many);if(!many)return;
+  $('feats').innerHTML=d.f.map((f,k)=>`<label class="fc"><input type="checkbox" data-k="${k}" ${st.feats.includes(k)?'checked':''}>${esc(f.replace(/ \(.*\)/,''))}</label>`).join('');
+  const o=d.f.map((f,k)=>`<option value="${k}">${esc(f)}</option>`).join('');$('fx').innerHTML=o;$('fy').innerHTML=o;$('fx').value=st.fx;$('fy').value=st.fy;}
+function legend(){const d=D();$('leg').innerHTML=`<span><svg width="14" height="14">${mark(7,7,0,5)}</svg> ${esc(d.c[0])}</span><span><svg width="14" height="14">${mark(7,7,1,5)}</svg> ${esc(d.c[1])}</span>`}
+const ROT=e=>e==='angle'||e==='time';
+const fmemo=new Map();
+function getFit(){const d=D(),X2=d.X.map(r=>[r[st.fx],r[st.fy]]),c=bandwidth(opt()),k=JSON.stringify([st.ds,st.fx,st.fy,c,st.L]);
+  if(!fmemo.has(k)){if(fmemo.size>200)fmemo.clear();fmemo.set(k,fourierFit(X2,d.y,c,st.L,0.3))}return {fit:fmemo.get(k),X2,c}}
+function rgb(v){const e=document.createElement('i');e.style.color=`var(${v})`;document.body.appendChild(e);const c=getComputedStyle(e).color;e.remove();return c.match(/[\d.]+/g).slice(0,3).map(Number)}
+function specMap(m,W,H){if(!(st.tab==='spec'&&ROT(st.enc)))return '';const {fit}=getFit(),n=48,cv=document.createElement('canvas');cv.width=cv.height=n;
+  const g=cv.getContext('2d'),im=g.createImageData(n,n),A=rgb('--acc'),B=rgb('--c0');
+  for(let a=0;a<n;a++)for(let b=0;b<n;b++){const v=fit.f([(a+.5)/n,1-(b+.5)/n]),c=v>0?A:B,o=4*(b*n+a);im.data[o]=c[0];im.data[o+1]=c[1];im.data[o+2]=c[2];im.data[o+3]=Math.round(Math.min(1,Math.abs(v))*.32*255)}
+  g.putImageData(im,0,0);
+  
+  const G=60,pw=W-m.l-m.r,ph=H-m.t-m.b,V=[];for(let a=0;a<=G;a++){V.push([]);for(let b=0;b<=G;b++)V[a].push(fit.f([a/G,b/G]))}
+  const P=(a,b)=>[m.l+a/G*pw,m.t+ph-b/G*ph];let d='';
+  for(let a=0;a<G;a++)for(let b=0;b<G;b++){const v=[V[a][b],V[a+1][b],V[a+1][b+1],V[a][b+1]],c=[[a,b],[a+1,b],[a+1,b+1],[a,b+1]],pts=[];
+    for(let k=0;k<4;k++){const p=v[k],q=v[(k+1)%4];if((p>0)!==(q>0)){const u=p/(p-q),A=c[k],B=c[(k+1)%4];pts.push(P(A[0]+u*(B[0]-A[0]),A[1]+u*(B[1]-A[1])))}}
+    for(let k=0;k+1<pts.length;k+=2)d+=`M${pts[k][0].toFixed(1)},${pts[k][1].toFixed(1)}L${pts[k+1][0].toFixed(1)},${pts[k+1][1].toFixed(1)}`}
+  return `<image href="${cv.toDataURL()}" x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" preserveAspectRatio="none"/><path d="${d}" fill="none" stroke="var(--ink)" stroke-width="1.6" stroke-opacity=".75"/>`}
+function drawFreq(){
+  const s=$('fq'),d=D(),W=s.clientWidth,H=s.clientHeight;let g='';
+  if(!ROT(st.enc)){s.innerHTML=`<text x="${W/2}" y="${H/2-10}" text-anchor="middle" font-size="14" fill="var(--ink)">The frequency picture applies to rotation encodings.</text><text x="${W/2}" y="${H/2+12}" text-anchor="middle" font-size="13" fill="var(--mut)">Switch to Angle or Time-evolution to see it.</text>`;return}
+  const {X2,c}=getFit(),S=X2.map(fitScale(X2)),m={l:44,r:14,t:22,b:34},pw=W-m.l-m.r,ph=H-m.t-m.b,px=v=>m.l+(v+3.25)/6.5*pw,py=v=>H-m.b-(v+.25)/3.5*ph;
+  const grid=refGrid(),P=grid.map(p=>taskPower(S,d.y,p[0],p[1])),mx=Math.max(...P,1e-9),cw=pw/13,chh=ph/7;
+  g+=`<text x="${m.l}" y="14" font-size="13" font-weight="600" fill="var(--ink)">Label pattern (shaded) vs allowed frequencies (dots)</text>`;
+  grid.forEach((p,i)=>{const v=P[i]/mx;if(v>.03)g+=`<rect x="${px(p[0])-cw/2}" y="${py(p[1])-chh/2}" width="${cw}" height="${chh}" fill="var(--c0)" fill-opacity="${(v*.85).toFixed(3)}"/>`});
+  g+=`<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="none" stroke="var(--ln)"/>`;
+  for(let v=-3;v<=3;v++)g+=`<text x="${px(v)}" y="${H-m.b+14}" text-anchor="middle" font-size="11" fill="var(--mut)">${v}</text>`;
+  for(let v=0;v<=3;v++)g+=`<text x="${m.l-6}" y="${py(v)+4}" text-anchor="end" font-size="11" fill="var(--mut)">${v}</text>`;
+  const fn=k=>esc(d.f[k].replace(/ \(.*\)/,''));
+  g+=`<text x="${m.l+pw/2}" y="${H-4}" text-anchor="middle" font-size="12" fill="var(--mut)">cycles across ${fn(st.fx)}</text><text transform="translate(12 ${m.t+ph/2}) rotate(-90)" text-anchor="middle" font-size="12" fill="var(--mut)">cycles across ${fn(st.fy)}</text>`;
+  
+  const {fit}=getFit(),mag=[];let p=1;fit.F.forEach(f=>{if(!f.k1&&!f.k2)return;mag.push({f,v:Math.hypot(fit.w[p],fit.w[p+1])});p+=2});
+  const mmax=Math.max(...mag.map(q=>q.v),1e-12);let out=0,top=null;
+  mag.forEach(({f,v})=>{const sh=v/mmax;if(!top||v>top.v)top={f,v};if(Math.abs(f.n1)>3.25||f.n2>3.25){out++;return}
+    g+=sh<.05?`<circle cx="${px(f.n1)}" cy="${py(f.n2)}" r="3" fill="none" stroke="var(--acc)" stroke-width="1.5"/>`:`<circle cx="${px(f.n1)}" cy="${py(f.n2)}" r="${(2.5+7*Math.sqrt(sh)).toFixed(1)}" fill="var(--acc)" fill-opacity=".85"/>`});
+  st.topFreq=top?top.f:null;
+  if(out)g+=`<text x="${W-m.r-4}" y="${m.t+14}" text-anchor="end" font-size="12" fill="var(--acc)">${out} more beyond 3 cycles</text>`;
+  s.innerHTML=g;
+}
+function concStats(){const X=addNoise(XA(),st.noise),K=kernel(X,opt()),Ks=shotKernel(K,st.shots,31);return {X,K,Ks,o:offDiag(Ks),ps:pairSplit(Ks,D().y,20)}}
+function drawConc(cs){
+  const s=$('cc'),W=s.clientWidth,H=s.clientHeight,hw=W*.6,m={l:40,r:10,t:22,b:30};let g='';
+  const B=20,ps=cs.ps,mx=Math.max(...ps.hs,...ps.hd,1e-9),N=cs.o.v.length,pw=hw-m.l-m.r,ph=H-m.t-m.b-16,bw=pw/B;
+  g+=`<text x="${m.l}" y="14" font-size="13" font-weight="600" fill="var(--ink)">Similarities between different points</text>`;
+  ps.hs.forEach((c,i)=>{const h=c/mx*ph;g+=`<rect x="${m.l+i*bw+1}" y="${H-m.b-h}" width="${bw-2}" height="${h}" fill="var(--c0)" fill-opacity=".55"/>`});
+  let d='';ps.hd.forEach((c,i)=>{const y=H-m.b-c/mx*ph;d+=`${i?'L':'M'}${m.l+i*bw},${y}L${m.l+(i+1)*bw},${y}`});
+  g+=`<path d="${d}" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
+  g+=`<rect x="${m.l}" y="${m.t+2}" width="12" height="10" fill="var(--c0)" fill-opacity=".55"/><text x="${m.l+16}" y="${m.t+11}" font-size="11" fill="var(--mut)">same class</text><line x1="${m.l+92}" y1="${m.t+7}" x2="${m.l+106}" y2="${m.t+7}" stroke="var(--ink)" stroke-width="2"/><text x="${m.l+110}" y="${m.t+11}" font-size="11" fill="var(--mut)">different class</text>`;
+  g+=`<line x1="${m.l}" y1="${H-m.b}" x2="${m.l+pw}" y2="${H-m.b}" stroke="var(--ln)"/>`;
+  [0,.5,1].forEach(v=>g+=`<text x="${m.l+v*pw}" y="${H-m.b+14}" text-anchor="middle" font-size="11" fill="var(--mut)">${v}</text>`);
+  g+=`<text x="${m.l+pw/2}" y="${H-3}" text-anchor="middle" font-size="12" fill="var(--mut)">kernel value (${N} pairs, share of each group)</text>`;
+  
+  const qs=[],sds=[],mns=[];for(let k=0;k<=12;k++){const X=addNoise(XA(),k),key=JSON.stringify(['sd',st.ds,st.feats,opt(),k]);if(!fmemo.has(key)){const o=offDiag(kernel(X,opt()));fmemo.set(key,{q:cost(st.enc,X[0].length,st.bits,false).q,sd:o.sd,mean:o.mean})}const r=fmemo.get(key);qs.push(r.q);sds.push(r.sd);mns.push(r.mean)}
+  const x0=hw+28,x1=W-8,y0=m.t+8,y1=H-m.b,qmin=Math.min(...qs),qmax=Math.max(...qs)||1,smax=Math.max(...sds,...mns,.05);
+  const X=q=>x0+(q-qmin)/((qmax-qmin)||1)*(x1-x0),Y=v=>y1-v/smax*(y1-y0);
+  g+=`<text x="${x0}" y="14" font-size="12" font-weight="600" fill="var(--ink)">Spread and mean vs qubits</text><line x1="${x0}" y1="${y1}" x2="${x1}" y2="${y1}" stroke="var(--ln)"/><line x1="${x0}" y1="${y0}" x2="${x0}" y2="${y1}" stroke="var(--ln)"/>`;
+  g+=`<polyline fill="none" stroke="var(--c0)" stroke-width="2" points="${qs.map((q,i)=>X(q)+','+Y(sds[i])).join(' ')}"/>`;
+  g+=`<polyline fill="none" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="4 3" points="${qs.map((q,i)=>X(q)+','+Y(mns[i])).join(' ')}"/>`;
+  g+=`<circle cx="${X(qs[st.noise])}" cy="${Y(sds[st.noise])}" r="5" fill="var(--acc)"/><circle cx="${X(qs[st.noise])}" cy="${Y(mns[st.noise])}" r="4" fill="none" stroke="var(--acc)" stroke-width="2"/>`;
+  g+=`<line x1="${x1-74}" y1="${y0+4}" x2="${x1-60}" y2="${y0+4}" stroke="var(--c0)" stroke-width="2"/><text x="${x1-56}" y="${y0+8}" font-size="11" fill="var(--mut)">spread</text><line x1="${x1-74}" y1="${y0+18}" x2="${x1-60}" y2="${y0+18}" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="4 3"/><text x="${x1-56}" y="${y0+22}" font-size="11" fill="var(--mut)">mean</text>`;
+  g+=`<text x="${x0}" y="${y1+14}" font-size="11" fill="var(--mut)">${qmin}</text><text x="${x1}" y="${y1+14}" text-anchor="end" font-size="11" fill="var(--mut)">${qmax} qubits</text><text x="${x0-4}" y="${y0+4}" text-anchor="end" font-size="11" fill="var(--mut)">${fmt(smax,2)}</text>`;
+  s.innerHTML=g;
+}
+function drawSpec(){
+  const d=D(),cs=concStats(),n=cs.X[0].length,ch=costHTML(st.enc),base=Math.max(...[0,1].map(c=>d.y.filter(v=>v===c).length))/d.y.length;
+  drawFreq();drawConc(cs);
+  $('mnote').textContent=ROT(st.enc)?'Top uses the two features on the axes; dot size shows how much the fit uses each frequency. Bottom uses all selected features plus any noise features.':'Bottom uses all selected features plus any noise features.';
+  $('mleg').innerHTML='';
+  let h='';
+  if(ROT(st.enc)){const {fit,c}=getFit(),nus=[...new Set(freqSet(c,st.L).map(f=>+Math.abs(f.n1).toFixed(2)))].sort((a,b)=>a-b);
+    const tf=st.topFreq;h+=`<div>Allowed per feature: <b>${nus.join(', ')}</b> cycles</div>${tf?`<div>Most used by the fit: (${fmt(tf.n1,2)}, ${fmt(tf.n2,2)}) cycles</div>`:''}<div style="margin-top:6px">Least-squares fit using only these frequencies</div><div><span class="big" style="font-size:26px">${Math.round(fit.train*100)}%</span> fits all points · <span class="big" style="font-size:26px">${Math.round(fit.loo*100)}%</span> on held-out points</div><div class="note" style="margin:4px 0">Every circuit with this encoding computes a function built from these frequencies. This fit is one such function, so it shows what the frequencies allow, not what training will find.</div>`;}
+  const z=st.shots?cs.o.v.filter(v=>v===0).length/cs.o.v.length:0;
+  const z0=cs.o.v.filter(v=>v===0).length/cs.o.v.length;h+=`<div>Similarity spread: <b>${fmt(cs.o.sd,3)}</b> (mean ${fmt(cs.o.mean,3)})</div><div>Same class ${fmt(cs.ps.ms,3)} vs different class ${fmt(cs.ps.md,3)} · histogram overlap <b>${Math.round(cs.ps.overlap*100)}%</b></div>`+(z0>=0.5&&!st.shots?`<div class="note" style="margin:4px 0">${pc(z0)} of pairs have similarity exactly 0, so the two histograms overlap mostly in the first bar.</div>`:'');
+  if(st.shots)h+=`<div>With ${st.shots.toLocaleString()} shots, <b>${Math.round(z*100)}%</b> of pairs read as exactly 0</div>`;
+  const cc=cost(st.enc,n,st.bits,false),ok=cc.q<=BUD.q&&cc.cx<=BUD.cx;
+  h+=`<div class="cost ${ok?'':'over'}">Cost: ${cc.q} qubit${cc.q===1?'':'s'} · ${st.enc==='amplitude'&&cc.cx?'up to ':''}${cc.cx} CNOT${cc.cx===1?'':'s'}${ROT(st.enc)&&st.L>1?` per upload, ${st.L} uploads`:''}<br>${ok?'Within':'Over'} budget (${BUD.q} qubits, ${BUD.cx} CNOTs)</div>`;
+  $('read').innerHTML=h;
+}
+function render(){
+  const T=st.tab,sim=T==='sim',spec=T==='spec';
+  $('tb-states').setAttribute('aria-selected',T==='states');$('tb-sim').setAttribute('aria-selected',sim);$('tb-spec').setAttribute('aria-selected',spec);
+  $('st').classList.toggle('hide',T!=='states');$('hm').hidden=!sim;$('spfig').classList.toggle('hide',!spec);
+  $('mt').textContent=sim?({one:'Similarity (kernel) map',all:'Similarity maps, all four encodings',map:'Map of encoded states',cq:'Classical vs quantum similarity'})[st.view]:spec?'What this encoding can learn':'Quantum state';$('c-view').classList.toggle('hide',!sim);
+  $('c-bits').classList.toggle('hide',st.enc!=='basis');$('c-range').classList.toggle('hide',st.enc!=='angle');$('c-t').classList.toggle('hide',st.enc!=='time');$('c-int').classList.toggle('hide',!(sim&&st.enc==='time'));$('c-std').classList.toggle('hide',st.enc!=='amplitude');
+  $('c-L').classList.toggle('hide',!(spec&&ROT(st.enc)));$('c-noise').classList.toggle('hide',!spec);$('c-shots').classList.toggle('hide',!spec);
+  document.querySelectorAll('#enc button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===st.enc));
+  document.querySelectorAll('#rng button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v*PI===st.range));
+  document.querySelectorAll('#vw button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===st.view));
+  document.querySelectorAll('#shots button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===st.shots));
+  $('bits').value=st.bits;$('bitsv').textContent=st.bits;$('t').value=st.t;$('tv').textContent=st.t.toFixed(1);$('L').value=st.L;$('Lv').textContent=st.L;$('nz').value=st.noise;$('nzv').textContent=st.noise;$('inter').checked=st.inter;$('std').checked=st.std;
+  if(T==='states')$('mleg').innerHTML='';
+  $('dnote').textContent=sim?'Click two points to compare them.':spec?(ROT(st.enc)?'Shading: a least-squares fit using only the allowed frequencies (magenta side = '+D().c[1]+'). Line: its decision boundary. Dashed rings: points it gets wrong when held out.':'Click a point to follow it.'):(st.enc==='basis'&&st.feats.length===2?'Dashed lines show the bins each feature is rounded into.':'Click a point to follow it.');
+  legend();drawScatter();sim?drawHeat():spec?drawSpec():drawStates();
+}
+$('sc').addEventListener('click',e=>{const k=e.target.dataset&&e.target.dataset.i;if(k==null)return;const i=+k;
+  if(st.tab==='sim'){if(st.sel2==null&&i!==st.sel)st.sel2=i;else{st.sel=i;st.sel2=null}}else st.sel=i;render()});
+$('hm').addEventListener('click',e=>{if(st.view==='cq'&&st.pts){const r=e.target.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let b=null,bd=64;st.pts.forEach(p=>{const dd=(p[0]-x)**2+(p[1]-y)**2;if(dd<bd){bd=dd;b=p}});if(b){st.sel=b[2];st.sel2=b[3];render()}return}if(st.view==='map'&&st.pts){const r=e.target.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let b=null,bd=144;st.pts.forEach(p=>{const dd=(p[0]-x)**2+(p[1]-y)**2;if(dd<bd){bd=dd;b=p[2]}});if(b!=null){st.sel=b;st.sel2=null;render()}return}const h=st.hm;if(!h)return;const r=e.target.getBoundingClientRect(),b=Math.floor((e.clientX-r.left-h.ox)/h.c),a=Math.floor((e.clientY-r.top-h.oy)/h.c);if(a<0||b<0||a>=h.ord.length||b>=h.ord.length)return;st.sel=h.ord[a];st.sel2=h.ord[b];render()});
+$('tb-states').onclick=()=>{st.tab='states';render()};$('tb-sim').onclick=()=>{st.tab='sim';render()};$('tb-spec').onclick=()=>{st.tab='spec';render()};
+function setDs(v){st.ds=v;$('ds').value=v;const n=D().f.length;st.feats=[...Array(n).keys()];st.fx=0;st.fy=1;st.sel=0;st.sel2=null;featUI()}
+$('ds').onchange=e=>{setDs(e.target.value);render()};
+$('feats').addEventListener('change',e=>{const k=+e.target.dataset.k;if(e.target.checked)st.feats=[...st.feats,k].sort((a,b)=>a-b);else if(st.feats.length>2)st.feats=st.feats.filter(v=>v!==k);else e.target.checked=true;render()});
+$('fx').onchange=e=>{st.fx=+e.target.value;render()};$('fy').onchange=e=>{st.fy=+e.target.value;render()};
+document.querySelectorAll('#enc button').forEach(b=>b.onclick=()=>{st.enc=b.dataset.v;render()});
+document.querySelectorAll('#rng button').forEach(b=>b.onclick=()=>{st.range=+b.dataset.v*PI;render()});
+document.querySelectorAll('#vw button').forEach(b=>b.onclick=()=>{st.view=b.dataset.v;render()});
+document.querySelectorAll('#shots button').forEach(b=>b.onclick=()=>{st.shots=+b.dataset.v;render()});
+$('bits').oninput=e=>{st.bits=+e.target.value;render()};
+$('t').oninput=e=>{st.t=+e.target.value;render()};
+$('L').oninput=e=>{st.L=+e.target.value;render()};
+$('nz').oninput=e=>{st.noise=+e.target.value;render()};
+$('inter').onchange=e=>{st.inter=e.target.checked;render()};
+const setBud=()=>{const q=Math.round(+$('bq').value),c=Math.round(+$('bc').value);if(q>=1)BUD.q=q;if(c>=0)BUD.cx=c;render()};$('bq').onchange=setBud;$('bc').onchange=setBud;$('std').onchange=e=>{st.std=e.target.checked;render()};
+
+const CH=[
+ {title:'Same mix, different size',ds:'order',set:{tab:'sim',enc:'amplitude',view:'one'},
+  q:'Small and bulk orders use the same mix of rice and lentils. How well will amplitude encoding tell them apart?',opts:['As well as angle encoding','Clearly worse than angle encoding','Better than angle encoding'],ans:1,
+  look:'The similarity map shows no clear blocks and accuracy is well below angle encoding. Press Compare all four to see both side by side.',
+  why:'Amplitude encoding divides each reading by its length, so (2, 1) and (8, 4) become the same state. Only the mix survives, and here the mix says nothing about the order size.'},
+ {title:'How many bins?',ds:'chai',set:{tab:'sim',enc:'basis',bits:1,view:'one'},
+  q:'With 1 bit per feature, each feature is rounded to low or high. What happens to the chai readings?',opts:['Each reading gets its own state','Good and bad readings end up sharing states','Nothing changes'],ans:1,
+  look:'Accuracy is low at 1 bit. Move the slider to 2 bits, then 3. Accuracy rises at 2 and falls again at 3.',
+  why:'Too few bins put good and bad readings in the same state. Too many bins leave most readings alone in their own state, where their similarity to every other point is 0.'},
+ {title:'Bandwidth',ds:'chai',set:{tab:'sim',enc:'time',t:0.2,inter:false,view:'one'},
+  q:'Kernel ridge accuracy is poor at t = 0.2. As you increase t towards 6, what happens to it?',opts:['It keeps rising','It rises, then falls','It stays the same'],ans:1,
+  look:'Drag t slowly and watch the kernel ridge figure. It climbs to about 100% between t = 0.5 and t = 2, then falls to 50% by t = 4.',
+  why:'t sets how far apart readings sit on the circle. Too small and the good chai region does not stand out. Too large and points wrap round the circle, so distant readings look similar again.'},
+ {title:'Two rush hours',ds:'metro',set:{tab:'spec',enc:'angle',range:PI,L:1,noise:0,shots:0},
+  q:'The metro is crowded twice a day. Can a model built only from these frequencies fit that pattern?',opts:['Yes','No, it needs higher frequencies','Only with more data'],ans:1,
+  look:'The shaded pattern sits at 2 cycles across the hour axis, but the dots stop at 0.5. Now find two ways to reach 2 cycles: Time-evolution with t = 4, or range [0, 2π] with L = 2. Compare the held-out accuracy of each.',
+  why:'The encoding fixes which frequencies any model can use. Training only sets the coefficients. Re-uploading adds frequencies, but extra unneeded ones can fit the training points and do worse on new ones.'},
+ {title:'More qubits',ds:'chai',set:{tab:'spec',enc:'angle',range:PI,L:1,noise:0,shots:0},
+  q:'Add 12 noise features, one qubit each. What happens to the similarities between different points?',opts:['They spread out more','They bunch up near 0','They bunch up near 1'],ans:1,
+  look:'Drag the noise slider to 12 and watch the histogram and the spread line.',
+  why:'Each extra qubit holding an irrelevant feature multiplies almost every similarity by another number below 1. With many qubits almost every pair looks unrelated, and the spread between pairs shrinks.'},
+ {title:'Not enough shots',ds:'chai',set:{tab:'spec',enc:'angle',range:PI,L:1,noise:12,shots:0},
+  q:'On hardware each similarity is estimated from shots. With 100 shots, what share of pairs will read as exactly 0?',opts:['Under 10%','About half','Over three quarters'],ans:2,
+  look:'Press 100 shots and read the share of zeros in the readout.',
+  why:'When true similarities are tiny, 100 shots usually see no all-zero outcome at all. The estimated kernel turns into the identity matrix and the data stops mattering.'},
+ {title:'Same kernel, different name?',ds:'chai',set:{tab:'sim',view:'all',enc:'time',t:1,range:PI,inter:false},
+  q:'Time-evolution with t = 1 and angle encoding with range [0, π]. Will their similarity maps differ?',opts:['Yes, clearly','No, they are identical','Only slightly'],ans:1,
+  look:'Compare the Angle and Time-evolution maps and their numbers. Then tick interaction terms and look again.',
+  why:'Without interaction terms both are single-qubit rotations by the same angle, so they give the same product of cos² terms. Only the ZZ interaction terms make time-evolution different.'}];
+$('ch').innerHTML+=CH.map((c,i)=>`<option value="${i}">${i+1}. ${esc(c.title)}</option>`).join('');
+const card=document.createElement('div');card.className='card hide';card.setAttribute('role','region');card.setAttribute('aria-label','Challenge');document.body.appendChild(card);
+function showCard(i,pick){const c=CH[i];let h=`<button class="x" aria-label="Close challenge">×</button><h3 title="Click to fold or unfold">${i+1}. ${esc(c.title)} <small style="font-weight:400;color:var(--mut)">(click to fold)</small></h3><div class="tag">Predict</div><p>${esc(c.q)}</p><div class="opts">`+c.opts.map((o,k)=>`<button data-k="${k}" class="${pick===k?'pick':''}">${esc(o)}</button>`).join('')+`</div>`;
+  if(pick!=null)h+=`<p><b>${pick===c.ans?'That matches.':'Not quite. Check it on the screen.'}</b></p><div class="tag">Observe</div><p>${esc(c.look)}</p><div class="tag">Explain</div><p>${esc(c.why)}</p>`;
+  card.innerHTML=h;card.classList.remove('hide');
+  card.querySelector('h3').onclick=()=>card.classList.toggle('min');card.querySelector('.x').onclick=()=>{card.classList.add('hide');$('ch').value='';st.chal=null};
+  card.querySelectorAll('.opts button').forEach(b=>b.onclick=()=>showCard(i,+b.dataset.k));}
+$('ch').onchange=e=>{const v=e.target.value;if(v===''){card.classList.add('hide');st.chal=null;return}const c=CH[+v];
+  Object.assign(st,{bits:2,range:PI,t:1,inter:false,std:false,L:1,noise:0,shots:0,view:'one'});setDs(c.ds);Object.assign(st,c.set);st.chal=+v;render();showCard(+v,null)};
+$('csv').onclick=async()=>{const d=D(),q=v=>/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;
+  const txt=[[...d.f,'label'].map(q).join(','),...d.X.map((r,i)=>[...r,d.y[i]].join(','))].join('\n')+'\n',b=$('csv');
+  try{await navigator.clipboard.writeText(txt);b.textContent='Copied ('+d.X.length+' rows)'}catch(e){b.textContent='Copy blocked by browser'}
+  setTimeout(()=>{b.textContent='Copy data as CSV'},2200)};
+const ro=new ResizeObserver(()=>render());ro.observe($('mfig'));
+featUI();render();
+}
+</script></body></html>

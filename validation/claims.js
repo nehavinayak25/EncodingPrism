@@ -1,0 +1,27 @@
+const m=require('./m2.js'),P=Math.PI,D=m.DATA,o=(e,x={})=>Object.assign({enc:e,bits:2,range:P,t:1,inter:false,std:false},x);
+const K=(d,op)=>Math.round(m.looKRR(D[d].X,D[d].y,op).acc*100),A=(d,op)=>Math.round(m.looAcc(D[d].X,D[d].y,op).acc*100);
+const chk=(name,got,want)=>console.log((String(got)===String(want)?'OK  ':'FAIL')+' '+name+': tool='+got+' paper='+want);
+chk('sizes',['chai','recipe','jacket','fault','metro','order'].map(d=>D[d].X.length).join(','),'36,30,32,60,48,36');
+chk('scaled amp/angle',[K('order',o('amplitude')),K('order',o('angle'))].join('/'),'64/100');
+chk('scaled amp std',K('order',o('amplitude',{std:true})),83);
+chk('bins 1/2/3',[1,2,3].map(b=>K('chai',o('basis',{bits:b}))).join('/'),'33/92/50');
+chk('bandwidth t .2/.3/.5/1/1.5/2/3/4',[.2,.3,.5,1,1.5,2,3,4].map(t=>K('chai',o('time',{t}))).join('/'),'53/61/97/97/100/100/75/50');
+chk('avg rule t=1',A('chai',o('time',{t:1})),39);
+chk('krr angle box',K('chai',o('angle')),97);
+const ps=m.pairSplit(m.kernel(D.chai.X,o('angle')),D.chai.y,20);chk('same/diff means',[ps.ms.toFixed(2),ps.md.toFixed(2)].join('/'),'0.51/0.53');
+const z=(d,op)=>m.distortion(m.rbfKernel(D[d].X),m.kernel(D[d].X,op),D[d].y);
+let za=z('order',o('amplitude')),zg=z('order',o('angle'));chk('amp rho, diff pushed, same pulled',[za.rho.toFixed(2),za.togDiff,za.apartSame].join('/'),'0.26/129/113');
+chk('angle rho, moved',[zg.rho.toFixed(2),zg.togDiff+zg.apartSame+zg.togSame+zg.apartDiff].join('/'),'1.00/0');
+chk('pairs',za.P.length,630);
+const ff=(c,L)=>{const f=m.fourierFit(D.metro.X,D.metro.y,c,L,0.3);return [Math.round(f.train*100),Math.round(f.loo*100),f.nfeat].join('/')};
+chk('metro pi L1',ff(P,1),'77/50/9');chk('metro 2pi L1 heldout',ff(2*P,1).split('/')[1],60);chk('metro t4',ff(4*P,1),'98/90/9');chk('metro 2pi L2',ff(2*P,2),'100/75/25');
+chk('metro guess',Math.round(Math.max(D.metro.y.filter(v=>v).length,D.metro.y.filter(v=>!v).length)/48*100),69);
+const w=(c,L,f)=>{const F=m.fourierFit(D.metro.X,D.metro.y,c,L,0.3);let q=1,a=[];F.F.forEach(x=>{if(!x.k1&&!x.k2)return;a.push([x.k1,x.k2,F.w[q]**2+F.w[q+1]**2]);q+=2});const t=a.reduce((s,v)=>s+v[2],0);return Math.round(a.filter(f).reduce((s,v)=>s+v[2],0)/t*100)};
+chk('2pi L2 temp weight',w(2*P,2,v=>v[1]!==0),22);chk('t4 weight on (1,0)',w(4*P,1,v=>v[0]===1&&v[1]===0),92);
+chk('allowed pi L1',[...new Set(m.freqSet(P,1).map(f=>Math.abs(f.n1)))].join(','),'0,0.5');
+for(const [k,q,sd,mean] of [[0,2,'0.29',null],[4,6,'0.15',null],[12,14,'0.018','0.006']]){const X=m.addNoise(D.chai.X,k),O=m.offDiag(m.kernel(X,o('angle')));chk('noise '+k+' sd'+(mean?'/mean':''),O.sd.toFixed(sd.length-2)+(mean?'/'+O.mean.toFixed(3):''),sd+(mean?'/'+mean:''))}
+const sh=(k,S)=>{const K0=m.kernel(m.addNoise(D.chai.X,k),o('angle')),O=m.offDiag(m.shotKernel(K0,S,31));return Math.round(O.v.filter(v=>v===0).length/O.v.length*100)};
+chk('zeros 14q 100/1000/10000',[sh(12,100),sh(12,1000),sh(12,10000)].join('/'),'80/55/32');chk('zeros 2q 100',sh(0,100),2);
+const ov=k=>Math.round(m.pairSplit(m.kernel(m.addNoise(D.order.X,k),o('angle')),D.order.y,20).overlap*100);chk('overlap scaled 0/12',[ov(0),ov(12)].join('/'),'14/96');
+const Ka=m.kernel(D.chai.X,o('angle')),Kt=m.kernel(D.chai.X,o('time',{t:1}));chk('angle=time t1',Math.max(...Ka.flat().map((v,i)=>Math.abs(v-Kt.flat()[i])))<1e-12,true);
+chk('jacket temp range',[Math.min(...D.jacket.X.map(r=>r[0])),Math.max(...D.jacket.X.map(r=>r[0]))].join('/'),'0.1/33.8');
